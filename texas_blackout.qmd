@@ -1,0 +1,219 @@
+---
+title: "Identifying the impacts of extreme weather: Houston blackouts, February 2021"
+author: Ashwin Chockkalingam
+date: today
+format: pdf
+execute:
+  warning: false
+  message: false
+  cache: true
+---
+
+## Background
+
+In February 2021 severe winter storms caused power to go out in Texas. This analysis estimates how many homes in the Houston area lost power by comparing night lights from Satellite remote sensing data before (Feb 7) and after (Feb 16) the storms, then connecting the areas that went dark to OpenStreetMap home locations.
+
+## Setup
+
+```{r}
+# Load libraries in
+library(sf)        # vector data
+library(stars)     # raster data
+library(tmap)      # maps
+library(tidyverse)
+library(here)
+```
+
+## Load night lights data
+
+Houston sits on the border of two VIIRS tiles (h08v05 and h08v06), so each date needs two files.
+
+```{r}
+# Load data in
+feb7_h08v05 <- read_stars(here("data", "VNP46A1", "VNP46A1.A2021038.h08v05.001.2021039064328.tif"))
+
+feb7_h08v06 <- read_stars(here("data", "VNP46A1", "VNP46A1.A2021038.h08v06.001.2021039064329.tif"))
+
+feb16_h08v05 <- read_stars(here("data", "VNP46A1", "VNP46A1.A2021047.h08v05.001.2021048091106.tif"))
+
+feb16_h08v06 <- read_stars(here("data", "VNP46A1", "VNP46A1.A2021047.h08v06.001.2021048091105.tif"))
+```
+
+```{r}
+# quick plot check of all files
+plot(feb7_h08v05)
+plot(feb7_h08v06)
+plot(feb16_h08v05)
+plot(feb16_h08v06)
+```
+
+## Merge tiles and crop to Houston
+
+```{r}
+# merge v5 and v6 tiles for both dates
+feb7_mosaic <- st_mosaic(feb7_h08v05, feb7_h08v06)
+feb16_mosaic <- st_mosaic(feb16_h08v05, feb16_h08v06)
+
+# check merge worked
+plot(feb7_mosaic)
+plot(feb16_mosaic)
+```
+
+```{r}
+# build Houston bounding box (first corner repeated to close the polygon)
+hst_matrix <- rbind(c(-96.5, 29), c(-96.5, 30.5), c(-94.5, 30.5), c(-94.5, 29), c(-96.5, 29))
+
+houston_box <- st_polygon(list(hst_matrix))
+
+houston_box <- st_sfc(houston_box, crs = 4326)
+```
+
+```{r}
+# cropping each mosaic
+feb7_houston <- feb7_mosaic[houston_box]
+
+feb16_houston <- feb16_mosaic[houston_box]
+
+# check crop worked
+plot(feb7_houston)
+plot(feb16_houston)
+```
+
+## Night light intensity before and after the storms
+
+```{r}
+# mapping
+feb7_map <- tm_shape(feb7_houston) +
+  tm_raster(col.scale = tm_scale_intervals(breaks = c(0, 100, 200, 400, 800, 1600, Inf)))
+
+feb16_map <- tm_shape(feb16_houston) +
+  tm_raster(col.scale = tm_scale_intervals(breaks = c(0, 100, 200, 400, 800, 1600, Inf)))
+
+# plot maps
+print(feb7_map)
+print(feb16_map)
+```
+
+## Create blackout mask
+
+### Change in night lights
+
+Feb 7 minus Feb 16, so a positive value means the light dropped.
+
+```{r}
+# get the change in light
+light_change <- feb7_houston - feb16_houston
+plot(light_change)
+```
+
+### Reclassify
+
+Cells that dropped more than 200 are treated as blackouts. Everything else is set to NA.
+
+```{r}
+# create mask
+blackout_mask <- light_change
+blackout_mask[blackout_mask <= 200] <- NA
+
+# check mask
+plot(blackout_mask)
+```
+
+### Vectorize
+
+```{r}
+# get the mask as polygon
+blackout_poly <- st_as_sf(blackout_mask)
+blackout_poly <- st_make_valid(blackout_poly)
+
+# check
+nrow(blackout_poly)
+plot(st_geometry(blackout_poly))
+```
+
+### Reproject
+
+EPSG:3083 is in meters, which is needed for the 200 m highway buffer. 
+
+```{r}
+# change to projected crs in meters
+blackout_3083 <- st_transform(blackout_poly, crs = 3083)
+
+# check
+st_crs(blackout_3083)$epsg
+```
+
+## Exclude highways
+
+Highways are bright from traffic, so lower traffic during the storm could look like a blackout. Areas within 200 m of a highway are removed.
+
+```{r}
+# load only motorways and match crs
+highways <- st_read(here("data", "gis_osm_roads_free_1.gpkg"),
+                    query = "SELECT * FROM gis_osm_roads_free_1 WHERE fclass='motorway'",
+                    quiet = TRUE)
+highways <- st_transform(highways, crs = 3083)
+
+# check crs is correct
+st_crs(highways)$epsg
+```
+
+```{r}
+# 200 meter highway zone, unioned into one shape
+highway_buffer <- st_buffer(highways, dist = 200)
+highway_buffer <- st_union(highway_buffer)
+
+# check for one feature and that the buffer made polygons, not lines
+length(highway_buffer)
+st_geometry_type(highway_buffer)
+```
+
+```{r}
+# remove the highways from the blackout polygons
+blackout_nohw <- st_difference(blackout_3083, highway_buffer)
+
+# check total blackout area dropped after removing highway zones
+sum(st_area(blackout_3083))
+sum(st_area(blackout_nohw))
+```
+
+## Homes that lost power
+
+```{r}
+# load in only homes and match crs
+homes <- st_read(here("data", "gis_osm_buildings_a_free_1.gpkg"),
+                 query = "SELECT * FROM gis_osm_buildings_a_free_1 WHERE (type IS NULL AND name IS NULL) OR type in ('residential', 'apartments', 'house', 'static_caravan', 'detached')",
+                 quiet = TRUE)
+homes <- st_transform(homes, crs = 3083)
+```
+
+st_filter is used instead of st_join so a home overlapping two blackout cells is only counted once.
+
+```{r}
+# keeping homes that are in a blackout area
+blackout_homes <- st_filter(homes, blackout_nohw)
+
+# check
+nrow(blackout_homes)
+nrow(homes)
+```
+
+About `r format(nrow(blackout_homes), big.mark = ",")` homes lost power out of the `r format(nrow(homes), big.mark = ",")` homes in the area.
+
+```{r}
+# map homes that lost power
+homes_map <- tm_shape(blackout_homes) +
+  tm_fill(fill = "blue")
+
+print(homes_map)
+```
+
+## Reflection
+
+We found in this analysis that approximately 157,408 out of 475,941 homes in the Houston area were affected by the blackouts which resulted from the winter storms. Our results are limited by our approach. Limitations included dropping all homes within 200 meters of the highway, homes which could've been affected by the blackout but we de facto dropped them. We identified cells that were darker, but those cells contain many homes, so we could've mistakenly assigned many homes that weren't affected by the blackout as being affected.  
+
+## Data citations
+
+NASA LAADS DAAC. VIIRS/NPP Daily Gridded Day Night Band 500m Linear Lat Lon Grid Night (VNP46A1), Collection 1. Tiles h08v05 and h08v06, 2021-02-07 and 2021-02-16. https://ladsweb.modaps.eosdis.nasa.gov/
+
+OpenStreetMap contributors. Roads and buildings for Texas, distributed by Geofabrik. https://download.geofabrik.de/

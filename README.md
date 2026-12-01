@@ -1,5 +1,5 @@
 # EDS 223 - Assignment 4 - Identifying the impacts of extreme weather.
-
+[Spatial Image](https://upload.wikimedia.org/wikipedia/commons/1/17/Houston_bmhd_2021047_lrg_Feb_16_2021.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original)
 This repository contains a spatial analysis project that examines changes in nighttime light intensity before and after power outages caused by a series of extreme winter storms in Houston, Texas, using remotely sensed satellite data.
 
 ## Repository Structure

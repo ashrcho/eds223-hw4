@@ -1,7 +1,7 @@
 # EDS 223 - Assignment 4 - Identifying the impacts of extreme weather.
 
-This repository houses the analysis for a spatial analysis project which identifies the impact of a series of extreme winter storms in Houston, Texas by assessing remotely sensed data before and after the storms. 
- 
+This repository contains a spatial analysis project that examines changes in nighttime light intensity before and after power outages caused by a series of extreme winter storms in Houston, Texas, using remotely sensed satellite data.
+
 ## Repository Structure
 ```
 eds223-hw4/

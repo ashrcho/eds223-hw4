@@ -8,6 +8,8 @@ execute:
   message: false
   cache: true
 ---
+## Revision Memo 
+The issues prior to resubmission were regarding the graphs. Specifically they were missing scalebars, compasses, and titles. All the output maps were revised to include those things. Additionally the github repo has been updated.
 
 ## Background
 
@@ -82,12 +84,26 @@ plot(feb16_houston)
 ## Night light intensity before and after the storms
 
 ```{r}
+# renaming
+names(feb7_houston) <- "Feb 7"
+names(feb16_houston) <- "Feb 16"
+
 # mapping
 feb7_map <- tm_shape(feb7_houston) +
-  tm_raster(col.scale = tm_scale_intervals(breaks = c(0, 100, 200, 400, 800, 1600, Inf)))
+  tm_raster(col.scale = tm_scale_intervals(breaks = c(0, 100, 200, 400, 800, 1600, Inf)),
+  col.legend = tm_legend(title = "Radiance\n(nW/cm²/sr)")) +
+  tm_title("Night Lights - Houston Metropolitan Area - February 7th (Before Blackout)") +
+  tm_scalebar() + 
+  tm_compass() +
+  tm_layout(scale = 0.6)
 
 feb16_map <- tm_shape(feb16_houston) +
-  tm_raster(col.scale = tm_scale_intervals(breaks = c(0, 100, 200, 400, 800, 1600, Inf)))
+  tm_raster(col.scale = tm_scale_intervals(breaks = c(0, 100, 200, 400, 800, 1600, Inf)),
+  col.legend = tm_legend(title = "Radiance\n(nW/cm²/sr)")) +
+  tm_title("Night Lights - Houston Metropolitan Area - February 16 (During Blackout)") +
+  tm_scalebar() + 
+  tm_compass() +
+  tm_layout(scale = 0.6)
 
 # plot maps
 print(feb7_map)
@@ -203,7 +219,11 @@ About `r format(nrow(blackout_homes), big.mark = ",")` homes lost power out of t
 ```{r}
 # map homes that lost power
 homes_map <- tm_shape(blackout_homes) +
-  tm_fill(fill = "blue")
+  tm_fill(fill = "blue") +
+  tm_title("Estimated Homes That Lost Power in the Houston Area, February 16, 2021") +
+    tm_scalebar() + 
+    tm_compass() +
+    tm_layout(scale = 0.6)
 
 print(homes_map)
 ```
